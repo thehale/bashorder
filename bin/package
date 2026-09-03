@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Copyright (c) Joseph Hale, 2026
+# SPDX-License-Identifier: MPL-2.0
+#
+# Usage: bin/package [output-directory]
+
+set -euo pipefail
+
+HERE="$(dirname "${BASH_SOURCE[0]}")"
+NAME="bashorder"
+
+main() {
+	local output="${1:-dist}"
+
+	mkdir --parents "$output"
+	tar --create --gzip \
+		--file "$output/$NAME.tar.gz" \
+		--directory "$HERE/../src" \
+		bashorder
+
+	echo "$output/$NAME.tar.gz"
+}
+
+main "$@"

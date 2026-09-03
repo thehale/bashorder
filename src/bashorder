@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Copyright (c) Joseph Hale, 2026
+# SPDX-License-Identifier: MPL-2.0
+#
+# Usage: bashorder check | callgraph <file> | definitions <file>
+
+set -euo pipefail
+
+main() {
+	command -v shfmt >/dev/null || {
+		echo "bashorder needs shfmt on PATH" >&2
+		return 1
+	}
+	command -v jq >/dev/null || {
+		echo "bashorder needs jq on PATH" >&2
+		return 1
+	}
+
+	case "${1:-}" in
+	check)
+		check
+		;;
+	callgraph)
+		[[ $# -eq 2 ]] || usage
+		callgraph "$2"
+		;;
+	definitions)
+		[[ $# -eq 2 ]] || usage
+		definitions "$2"
+		;;
+	*)
+		usage
+		;;
+	esac
+}
+
+check() {
+	command -v diff >/dev/null || {
+		echo "bashorder needs diff on PATH" >&2
+		return 1
+	}
+
+	local status=0 file
+
+	while IFS= read -r file; do
+		if [[ -n "$file" ]]; then
+			compare "$file" || status=1
+		fi
+	done
+
+	return "$status"
+}
+
+compare() {
+	local graph defined
+
+	graph="$(callgraph "$1")" || return 1
+	defined="$(definitions "$1")" || return 1
+
+	diff --unified \
+		--label "$1: definition order" \
+		--label "$1: call graph order (expected)" \
+		<(printf '%s\n' "$defined") <(printf '%s\n' "$graph") >&2
+}
+
+callgraph() {
+	[[ -r "$1" ]] || {
+		echo "bashorder cannot read $1" >&2
+		return 1
+	}
+
+	shfmt --to-json <"$1" | jq --raw-output '
+# Keep the first of each name, without sorting the rest out of source order.
+def dedupe: reduce .[] as $name ([]; if index([$name]) then . else . + [$name] end);
+
+# Every function the file defines, in the order it defines them.
+def declarations: [(.Stmts // [])[] | select(.Cmd.Type == "FuncDecl")];
+
+# Every command reached from here, however deeply nested.
+def commands: [.. | objects | select(.Type == "CallExpr")];
+
+# The names a trap arms. The handler may be a bare word or a quoted script, so
+# take every identifier in it.
+def handlers: [.Args[1] // {} | .. | objects | .Value? | strings]
+  | map([splits("[^A-Za-z0-9_]+")]) | add // []
+  | map(select(length > 0));
+
+# A trap handler is a call, but it runs on the way out, so it sorts last.
+def reached: commands | map(
+    (.Args[0].Parts[0].Value? // "") as $name
+    | if $name == "trap"
+      then handlers | map({name: ., at: 1e15})
+      else [{name: $name, at: .Pos.Offset}]
+      end) | add // [];
+
+# The calls one function makes to another, in the order it makes them.
+def calls($names; $caller): reached
+  | map(select(.name | IN($names[])))
+  | sort_by(.at) | map(.name) | dedupe
+  | map(select(. != $caller));
+
+# The function the file hands control to, called from the top level.
+def entry($names): [(.Stmts // [])[] | select(.Cmd.Type != "FuncDecl")] | commands
+  | map(.Args[0].Parts[0].Value? // "")
+  | map(select(IN($names[]))) | .[0];
+
+# Depth first from the entry point, each function placed the first time it is
+# reached.
+def walk($graph; $name; $seen):
+  if $name == "" or ($seen | index($name)) then $seen
+  else reduce ($graph[$name] // [])[] as $call
+    ($seen + [$name]; walk($graph; $call; .))
+  end;
+
+declarations as $functions
+| ($functions | map(.Cmd.Name.Value)) as $names
+| (reduce $functions[] as $function ({};
+    .[$function.Cmd.Name.Value] =
+      ($function.Cmd.Body | calls($names; $function.Cmd.Name.Value)))) as $graph
+# A file that hands control to a function has one root, and anything the graph
+# never reaches from it is dead. A sourced library hands control to nothing, so
+# every function it defines is a root that its callers reach from elsewhere.
+| (if (entry($names) // "") == "" then $names else [entry($names)] end) as $roots
+| reduce $roots[] as $root ([]; walk($graph; $root; .))
+| .[]'
+}
+
+definitions() {
+	[[ -r "$1" ]] || {
+		echo "bashorder cannot read $1" >&2
+		return 1
+	}
+
+	shfmt --to-json <"$1" |
+		jq --raw-output '(.Stmts // [])[] | select(.Cmd.Type == "FuncDecl") | .Cmd.Name.Value'
+}
+
+usage() {
+	cat >&2 <<-'EOF'
+		Usage: bashorder check                 # reads paths on stdin, one per line
+		       bashorder callgraph <file>      # the order the call graph reaches
+		       bashorder definitions <file>    # the order the file defines
+	EOF
+
+	return 1
+}
+
+main "$@"
