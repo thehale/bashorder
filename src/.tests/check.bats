@@ -293,3 +293,230 @@ check() {
 	[ "$status" -eq 0 ]
 	[ "$output" = '' ]
 }
+
+@test "--fix reorders the definitions to match the call graph" {
+	cat >script <<-'EOF'
+		#!/usr/bin/env bash
+
+		main() {
+			first
+			second
+		}
+
+		second() {
+			:
+		}
+
+		first() {
+			:
+		}
+
+		main "$@"
+	EOF
+
+	run bash -c "printf 'script\n' | '$REPO/src/bashorder' check --fix"
+
+	[ "$status" -eq 0 ]
+	[ "$output" = 'script: reordered' ]
+	[ "$(cat script)" = "$(
+		cat <<-'EOF'
+			#!/usr/bin/env bash
+
+			main() {
+				first
+				second
+			}
+
+			first() {
+				:
+			}
+
+			second() {
+				:
+			}
+
+			main "$@"
+		EOF
+	)" ]
+}
+
+@test "--fix carries a function's doc comment along with it" {
+	cat >script <<-'EOF'
+		#!/usr/bin/env bash
+
+		main() {
+			first
+			second
+		}
+
+		# Second does the second thing.
+		second() {
+			:
+		}
+
+		first() {
+			:
+		}
+
+		main "$@"
+	EOF
+
+	run bash -c "printf 'script\n' | '$REPO/src/bashorder' check --fix"
+
+	[ "$status" -eq 0 ]
+	[ "$(cat script)" = "$(
+		cat <<-'EOF'
+			#!/usr/bin/env bash
+
+			main() {
+				first
+				second
+			}
+
+			first() {
+				:
+			}
+
+			# Second does the second thing.
+			second() {
+				:
+			}
+
+			main "$@"
+		EOF
+	)" ]
+}
+
+@test "--fix leaves the shebang where it is" {
+	cat >script <<-'EOF'
+		#!/usr/bin/env bash
+
+		main() {
+			first
+			second
+		}
+
+		second() {
+			:
+		}
+
+		first() {
+			:
+		}
+
+		main "$@"
+	EOF
+
+	run bash -c "printf 'script\n' | '$REPO/src/bashorder' check --fix"
+
+	[ "$(head -1 script)" = '#!/usr/bin/env bash' ]
+}
+
+@test "--fix keeps the file executable" {
+	cat >script <<-'EOF'
+		#!/usr/bin/env bash
+
+		main() {
+			first
+			second
+		}
+
+		second() {
+			:
+		}
+
+		first() {
+			:
+		}
+
+		main "$@"
+	EOF
+	chmod +x script
+
+	run bash -c "printf 'script\n' | '$REPO/src/bashorder' check --fix"
+
+	[ -x script ]
+}
+
+@test "--fix refuses a file with a function nothing reaches" {
+	cat >script <<-'EOF'
+		#!/usr/bin/env bash
+
+		main() {
+			work
+		}
+
+		work() {
+			:
+		}
+
+		orphan() {
+			:
+		}
+
+		main "$@"
+	EOF
+	cp script expected
+
+	run bash -c "printf 'script\n' | '$REPO/src/bashorder' check --fix"
+
+	[ "$status" -eq 1 ]
+	[ "$output" = 'script: not reordered, the call graph does not reach every function' ]
+	run diff script expected
+	[ "$status" -eq 0 ]
+}
+
+@test "--fix refuses a file with a statement between the functions" {
+	cat >script <<-'EOF'
+		#!/usr/bin/env bash
+
+		main() {
+			first
+			second
+		}
+
+		second() {
+			:
+		}
+
+		readonly LIMIT=5
+
+		first() {
+			:
+		}
+
+		main "$@"
+	EOF
+	cp script expected
+
+	run bash -c "printf 'script\n' | '$REPO/src/bashorder' check --fix"
+
+	[ "$status" -eq 1 ]
+	[ "$output" = 'script: not reordered, a statement sits between the functions' ]
+	run diff script expected
+	[ "$status" -eq 0 ]
+}
+
+@test "--fix leaves an already ordered file alone" {
+	cat >script <<-'EOF'
+		#!/usr/bin/env bash
+
+		main() {
+			work
+		}
+
+		work() {
+			:
+		}
+
+		main "$@"
+	EOF
+	cp script expected
+
+	run bash -c "printf 'script\n' | '$REPO/src/bashorder' check --fix"
+
+	[ "$status" -eq 0 ]
+	[ "$output" = '' ]
+	run diff script expected
+	[ "$status" -eq 0 ]
+}

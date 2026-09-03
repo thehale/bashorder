@@ -18,7 +18,8 @@ main() {
 
 	case "${1:-}" in
 	check)
-		check
+		shift
+		check "$@"
 		;;
 	callgraph)
 		[[ $# -eq 2 ]] || usage
@@ -35,32 +36,42 @@ main() {
 }
 
 check() {
-	command -v diff >/dev/null || {
-		echo "bashorder needs diff on PATH" >&2
-		return 1
-	}
-
 	local status=0 file
 
 	while IFS= read -r file; do
 		if [[ -n "$file" ]]; then
-			compare "$file" || status=1
+			if [[ "${1:-}" == "--fix" ]]; then
+				reorder "$file" || status=1
+			else
+				compare "$file" || status=1
+			fi
 		fi
 	done
 
 	return "$status"
 }
 
-compare() {
+# Rewrite the file with its functions in the order the graph reaches them,
+# carrying each one's doc comment along with it.
+reorder() {
 	local graph defined
+
+	command -v sed >/dev/null || {
+		echo "bashorder needs sed on PATH" >&2
+		return 1
+	}
 
 	graph="$(callgraph "$1")" || return 1
 	defined="$(definitions "$1")" || return 1
 
-	diff --unified \
-		--label "$1: definition order" \
-		--label "$1: call graph order (expected)" \
-		<(printf '%s\n' "$defined") <(printf '%s\n' "$graph") >&2
+	if [[ "$graph" == "$defined" ]]; then
+		return 0
+	fi
+
+	reorderable "$1" "$graph" "$defined" || return 1
+	rewrite "$1" "$graph" || return 1
+
+	echo "$1: reordered" >&2
 }
 
 callgraph() {
@@ -135,9 +146,112 @@ definitions() {
 		jq --raw-output '(.Stmts // [])[] | select(.Cmd.Type == "FuncDecl") | .Cmd.Name.Value'
 }
 
+# Refuse what reordering would damage. A function the graph never reaches is
+# not in the order to rewrite to, so it would be dropped.
+reorderable() {
+	local -a reached defined
+
+	mapfile -t reached <<<"$2"
+	mapfile -t defined <<<"$3"
+
+	if ((${#reached[@]} != ${#defined[@]})); then
+		echo "$1: not reordered, the call graph does not reach every function" >&2
+		return 1
+	fi
+
+	if interleaved "$1"; then
+		echo "$1: not reordered, a statement sits between the functions" >&2
+		return 1
+	fi
+}
+
+# Whether a statement other than a function definition sits between the
+# functions, where it runs at a fixed point that moving them around would change.
+interleaved() {
+	shfmt --to-json <"$1" | jq --exit-status '
+[(.Stmts // [])[] | select(.Cmd.Type == "FuncDecl")] as $functions
+| ($functions | map(.Pos.Line) | min) as $first
+| ($functions | map(.End.Line) | max) as $last
+| [(.Stmts // [])[]
+   | select(.Cmd.Type != "FuncDecl")
+   | select(.Pos.Line > $first and .Pos.Line < $last)]
+| length > 0
+' >/dev/null
+}
+
+rewrite() {
+	local ranges name start finish first last separator
+	local -A from to
+
+	ranges="$(lines "$1")" || return 1
+	first=""
+	last=""
+
+	while read -r name start finish; do
+		from["$name"]="$start"
+		to["$name"]="$finish"
+
+		if [[ -z "$first" ]] || ((start < first)); then
+			first="$start"
+		fi
+		if [[ -z "$last" ]] || ((finish > last)); then
+			last="$finish"
+		fi
+	done <<<"$ranges"
+
+	{
+		if ((first > 1)); then
+			sed --quiet "1,$((first - 1))p" "$1"
+		fi
+
+		separator=""
+		while IFS= read -r name; do
+			printf '%s' "$separator"
+			sed --quiet "${from[$name]},${to[$name]}p" "$1"
+			separator=$'\n'
+		done <<<"$2"
+
+		sed --quiet "$((last + 1)),\$p" "$1"
+	} >"$1.bashorder"
+
+	# Copied back rather than moved, so the file keeps its own permissions.
+	cat "$1.bashorder" >"$1"
+	rm "$1.bashorder"
+}
+
+# Each function as "name first-line last-line", where a comment directly above
+# it counts as part of it.
+lines() {
+	shfmt --to-json <"$1" | jq --raw-output '
+[(.Stmts // [])[] | select(.Cmd.Type == "FuncDecl")] | map(
+  . as $stmt
+  | $stmt.Pos.Line as $line
+  | ([$stmt.Comments[]? | .Pos.Line] | sort | reverse) as $comments
+  | (reduce $comments[] as $comment ({want: ($line - 1), start: $line};
+      if $comment == .want
+      then {want: ($comment - 1), start: $comment}
+      else .
+      end) | .start) as $start
+  | "\($stmt.Cmd.Name.Value) \($start) \($stmt.End.Line)"
+) | .[]
+'
+}
+
+compare() {
+	local graph defined
+
+	graph="$(callgraph "$1")" || return 1
+	defined="$(definitions "$1")" || return 1
+
+	diff --unified \
+		--label "$1: definition order" \
+		--label "$1: call graph order (expected)" \
+		<(printf '%s\n' "$defined") <(printf '%s\n' "$graph") >&2
+}
+
 usage() {
 	cat >&2 <<-'EOF'
-		Usage: bashorder check                 # reads paths on stdin, one per line
+		Usage: bashorder check [--fix]         # reads paths on stdin, one per line
 		       bashorder callgraph <file>      # the order the call graph reaches
 		       bashorder definitions <file>    # the order the file defines
 	EOF
