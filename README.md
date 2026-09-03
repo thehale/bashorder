@@ -50,25 +50,17 @@ git ls-files '*.sh' | bashorder check
 
 <sub>Requires `shfmt` and `jq`.</sub>
 
-## The subcommands
-
-`check` reads paths on stdin, one per line, and checks each one:
-
-```bash
-git ls-files '*.sh' | bashorder check
-```
-
-`check --fix` rewrites them instead, moving each function to where the graph
-reaches it and carrying its doc comment along. It refuses a file the graph does
-not reach every function of, and one with a statement sitting between the
-functions.
+`check --fix` rewrites the files instead of reporting on them, moving each
+function to where the graph reaches it and carrying its doc comment along. It
+refuses a file the graph does not reach every function of, and one with a
+statement sitting between the functions.
 
 ```bash
 git ls-files '*.sh' | bashorder check --fix
 ```
 
-The other two print one function name per line, and are worth reading on their
-own when a diff is surprising:
+`callgraph` and `definitions` print one function name per line, and are worth
+reading on their own when a diff is surprising:
 
 ```console
 $ bashorder callgraph example.sh
