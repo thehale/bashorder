@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Copyright (c) Joseph Hale, 2026
+# SPDX-License-Identifier: MPL-2.0
+#
+# Usage: bin/publish
+
+set -euo pipefail
+
+main() {
+	local version archive
+
+	command -v gh >/dev/null || {
+		echo "publish needs gh on PATH" >&2
+		return 1
+	}
+
+	assert_main || return 1
+	assert_clean || return 1
+	assert_pushed || return 1
+	version="$(assert_tagged)" || return 1
+
+	archive="$("$(dirname "${BASH_SOURCE[0]}")/package" "$(git rev-parse --show-toplevel)/dist")"
+
+	release "$version" "$archive"
+}
+
+assert_main() {
+	local branch
+	branch="$(git rev-parse --abbrev-ref HEAD)"
+
+	if [[ "$branch" != "main" ]]; then
+		echo "publish needs main checked out, not $branch" >&2
+		return 1
+	fi
+}
+
+assert_clean() {
+	if [[ -n "$(git status --porcelain)" ]]; then
+		echo "publish needs a working tree with nothing to commit" >&2
+		return 1
+	fi
+}
+
+assert_pushed() {
+	git fetch --quiet origin main 2>/dev/null || {
+		echo "publish cannot reach origin" >&2
+		return 1
+	}
+
+	if [[ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]]; then
+		echo "publish needs main up to date with origin/main" >&2
+		return 1
+	fi
+}
+
+assert_tagged() {
+	local tag
+
+	while IFS= read -r tag; do
+		if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+			echo "$tag"
+			return 0
+		fi
+	done < <(git tag --points-at HEAD)
+
+	echo "publish needs HEAD tagged with a version, like v1.2.3" >&2
+	return 1
+}
+
+release() {
+	local repo
+	repo="$(origin)" || return 1
+
+	gh release create "$1" "$2" \
+		--repo "$repo" \
+		--title "$1" \
+		--generate-notes
+}
+
+origin() {
+	local url repo
+
+	url="$(git remote get-url origin 2>/dev/null)" || {
+		echo "publish needs an origin remote" >&2
+		return 1
+	}
+
+	repo="${url%.git}"
+	repo="${repo#*github.com/}"
+	repo="${repo#*github.com:}"
+
+	if [[ ! "$repo" =~ ^[^/]+/[^/]+$ ]]; then
+		echo "publish cannot read a GitHub repository out of $url" >&2
+		return 1
+	fi
+
+	echo "$repo"
+}
+
+main "$@"
