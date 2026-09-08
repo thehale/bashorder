@@ -28,7 +28,7 @@ greet() { echo "hi"; }
 Use mise
 
 ```bash
-mise use ubi:thehale/bashorder
+mise use github:thehale/bashorder
 ```
 
 Or drop it somewhere on your `PATH`:

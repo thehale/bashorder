@@ -17,8 +17,8 @@ teardown() {
 	fi
 }
 
-# ubi and the http backend both fetch over http, so a release has to be served
-# rather than handed over as a file. Port 0 lets the kernel pick a free one,
+# The backends fetch a release over http, so it has to be served rather than
+# handed over as a file. Port 0 lets the kernel pick a free one,
 # which miniserve then reports.
 serve() {
 	"$MINISERVE" --port 0 --interfaces 127.0.0.1 "$PWD" >miniserve.log 2>&1 &
