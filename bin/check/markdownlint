@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
-# Copyright (c) Joseph Hale, 2026
+# Copyright (c) 2026 Joseph Hale
 # SPDX-License-Identifier: MPL-2.0
-#
-# Usage: bin/markdownlint [--fix]
+
+# Usage: bin/check/markdownlint [--fix]
 
 set -euo pipefail
-
-GLOBS=(
-	"**/*.md"
-	"**/*.markdown"
-	"!vendor/**"
-)
 
 CONFIG='
 # no-inline-html
@@ -18,6 +12,11 @@ MD033: false
 
 # first-line-heading
 MD041: false
+
+# line-length
+MD013:
+  tables: false
+  code_blocks: false
 '
 
 CONFIG_DIR=""
@@ -25,17 +24,23 @@ CONFIG_DIR=""
 main() {
 	trap cleanup EXIT
 	write_config
-	markdownlint-cli2 --config "$CONFIG_DIR/.markdownlint.yaml" "$@" "${GLOBS[@]}"
+	lint "$@"
 }
 
 write_config() {
-	CONFIG_DIR="$(mktemp --directory)"
+	CONFIG_DIR="$(mktemp -d)"
 	printf '%s\n' "$CONFIG" >"$CONFIG_DIR/.markdownlint.yaml"
+}
+
+lint() {
+	filelike markdown |
+		xargs -r \
+			markdownlint-cli2 --config "$CONFIG_DIR/.markdownlint.yaml" "$@"
 }
 
 cleanup() {
 	if [[ -n "$CONFIG_DIR" ]]; then
-		rm --recursive --force "$CONFIG_DIR"
+		rm -rf "$CONFIG_DIR"
 	fi
 }
 

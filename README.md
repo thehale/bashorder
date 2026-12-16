@@ -1,3 +1,8 @@
+<!--
+Copyright (c) 2026 Joseph Hale
+SPDX-License-Identifier: MPL-2.0
+-->
+
 <div align="center">
 
 # bashorder
@@ -82,7 +87,6 @@ bin/ci     # Run the checks
 bin/ci --fix  # Fix what can be fixed automatically
 ```
 
-`bin/ci` runs `bashorder check` over this repository's own scripts, and
 `bin/package` builds the release archive.
 
 ## License
