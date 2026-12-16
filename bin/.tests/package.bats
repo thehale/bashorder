@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Copyright (c) Joseph Hale, 2026
+# Copyright (c) 2026 Joseph Hale
 # SPDX-License-Identifier: MPL-2.0
 
 setup() {
@@ -30,7 +30,7 @@ serve() {
 		waited=$((waited + 1))
 	done
 
-	PORT="$(sed --quiet 's/^Bound to 127\.0\.0\.1:\([0-9]*\)$/\1/p' miniserve.log)"
+	PORT="$(sed -n 's/^Bound to 127\.0\.0\.1:\([0-9]*\)$/\1/p' miniserve.log)"
 }
 
 @test "packages the command, and nothing else" {

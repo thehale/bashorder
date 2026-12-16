@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# Copyright (c) Joseph Hale, 2026
+# Copyright (c) 2026 Joseph Hale
 # SPDX-License-Identifier: MPL-2.0
-#
+
 # Every test here drives bin/publish into one of its refusals. None of them may
 # satisfy all of the guards at once, because the next thing the script does is
 # cut a real release.
