@@ -16,6 +16,20 @@ Check that Bash files define their functions in call graph order.
 [![Follow Joseph Hale on LinkedIn](https://jhale.dev/badges/follow.svg)](https://www.linkedin.com/comm/mynetwork/discovery-see-all?usecase=PEOPLE_FOLLOWS&followMember=thehale)
 </div>
 
+> [!IMPORTANT]
+> bashorder is retired. [bashful](https://github.com/thehale/bashful)
+> replaces it as a single binary that needs neither `shfmt` nor `jq`, and
+> adds the `shebang` and `portable` checks. Existing releases stay
+> available.
+>
+> - `bashorder check` is `bashful order`, which also reads paths on stdin.
+> - `bashorder check --fix` is `bashful order --fix`.
+> - `bashorder callgraph <file>` is `bashful order callgraph <file>`.
+> - `bashorder definitions <file>` is `bashful order definitions <file>`.
+>
+> bashful prints the diff on stdout rather than stderr, and exits 5 rather
+> than 1 when it cannot read a file or `--fix` refuses one.
+
 ```bash
 main() {
   greet

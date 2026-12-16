@@ -7,6 +7,8 @@
 set -euo pipefail
 
 main() {
+	announce_bashful
+
 	command -v shfmt >/dev/null || {
 		echo "bashorder needs shfmt on PATH" >&2
 		return 1
@@ -33,6 +35,12 @@ main() {
 		usage
 		;;
 	esac
+}
+
+announce_bashful() {
+	if [[ -t 2 ]]; then
+		echo "bashorder is retired. Use \`bashful order\` from https://github.com/thehale/bashful instead." >&2
+	fi
 }
 
 check() {
